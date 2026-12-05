@@ -1,0 +1,52 @@
+version: "3.8"
+
+# Self-hosted n8n for LendLoop's automation workflows.
+#
+# Usage:
+#   cd n8n
+#   cp ../.env.example .env   # then fill in N8N_BASIC_AUTH_PASSWORD etc.
+#   docker compose up -d
+#   open http://localhost:5678
+#
+# Secrets (shared HMAC secrets, email/Slack credentials) are configured
+# inside n8n's Credentials UI after import, NOT baked into this file or
+# into the exported workflow JSON. See ../README.md "n8n setup" section.
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER:-admin}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_BASIC_AUTH_PASSWORD:?set N8N_BASIC_AUTH_PASSWORD}
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - WEBHOOK_URL=${N8N_PROTOCOL:-http}://${N8N_HOST:-localhost}:${N8N_PORT:-5678}/
+      - GENERIC_TIMEZONE=${TZ:-UTC}
+      # Error workflow: set after importing error-workflow.json, so failed
+      # executions in either workflow route here instead of failing silently.
+      - N8N_DEFAULT_ERROR_WORKFLOW_ID=${N8N_ERROR_WORKFLOW_ID:-}
+      # Secrets the workflow JSON's Code nodes read via `process.env` --
+      # the VALUES live only in n8n/.env (gitignored), never in this file
+      # or in the exported workflow JSON. Must match Convex's
+      # N8N_WEBHOOK_SECRET / N8N_WRITEBACK_SECRET exactly.
+      - LENDLOOP_WEBHOOK_SECRET=${LENDLOOP_WEBHOOK_SECRET:?set LENDLOOP_WEBHOOK_SECRET}
+      - LENDLOOP_WRITEBACK_SECRET=${LENDLOOP_WRITEBACK_SECRET:?set LENDLOOP_WRITEBACK_SECRET}
+      # Not a secret, just where n8n's HTTP Request nodes reach Convex's
+      # HTTP actions -- e.g. https://your-deployment.convex.site
+      - CONVEX_HTTP_ACTIONS_URL=${CONVEX_HTTP_ACTIONS_URL:?set CONVEX_HTTP_ACTIONS_URL}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - lendloop
+
+networks:
+  lendloop:
+    driver: bridge
+
+volumes:
+  n8n_data:

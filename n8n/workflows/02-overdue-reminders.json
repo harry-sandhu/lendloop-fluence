@@ -1,0 +1,233 @@
+{
+  "name": "LendLoop - Overdue Reminders (daily)",
+  "nodes": [
+    {
+      "id": "cron-trigger",
+      "name": "Daily Cron",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-400, 0],
+      "parameters": {
+        "rule": { "interval": [{ "field": "days", "daysInterval": 1, "triggerAtHour": 9 }] }
+      }
+    },
+    {
+      "id": "sign-get",
+      "name": "Sign GET request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-180, 0],
+      "notes": "Computes the HMAC signature n8n sends TO Convex, using LENDLOOP_WRITEBACK_SECRET from the environment (never written into this JSON). Mirrors convex/lib/hmac.ts's signPayload, over an empty body since this is a GET.",
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const crypto = require('crypto');\nconst secret = process.env.LENDLOOP_WRITEBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WRITEBACK_SECRET is not set');\nconst timestamp = Date.now();\nconst signature = crypto.createHmac('sha256', secret).update(`${timestamp}.`).digest('hex');\nreturn [{ json: { timestamp, signature } }];\n"
+      }
+    },
+    {
+      "id": "fetch-overdue",
+      "name": "Fetch Overdue Loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [40, 0],
+      "notes": "CONVEX_HTTP_ACTIONS_URL is an n8n environment variable (e.g. https://your-deployment.convex.site), not a credential baked into this JSON.",
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.CONVEX_HTTP_ACTIONS_URL}}/n8n/overdue-loans",
+        "options": { "timeout": 10000 },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-LendLoop-Signature", "value": "={{$json.signature}}" },
+            { "name": "X-LendLoop-Timestamp", "value": "={{$json.timestamp}}" }
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "split-overdue",
+      "name": "Split overdueLoans",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [260, 0],
+      "parameters": { "fieldToSplitOut": "overdueLoans" }
+    },
+    {
+      "id": "build-reminder-key",
+      "name": "Build reminder key",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 0],
+      "notes": "reminderKey is stable per (loan, calendar day) so a retried write-back for the same loan on the same day is a safe no-op on the Convex side (see convex/loansInternal.ts recordReminderWriteback).",
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "reminder-key",
+              "name": "reminderKey",
+              "type": "string",
+              "value": "={{$json.loanId}}:{{$now.toFormat('yyyy-MM-dd')}}"
+            }
+          ]
+        },
+        "includeOtherFields": true
+      }
+    },
+    {
+      "id": "notify-borrower-mock",
+      "name": "Notify borrower (mock)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [700, 0],
+      "notes": "Stand-in for a real channel. Swap for an 'Email Send' node to {{$json.borrowerEmail}}, or Slack/Discord, with the same minimal fields (toolName, daysOverdue) -- no need to send full loan records.",
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "notify-subject",
+              "name": "subject",
+              "type": "string",
+              "value": "=LendLoop: \"{{$json.toolName}}\" is overdue"
+            },
+            {
+              "id": "notify-body",
+              "name": "body",
+              "type": "string",
+              "value": "=Hi {{$json.borrowerName}}, \"{{$json.toolName}}\" was due back {{$json.daysOverdue}} day(s) ago. Please return it soon!"
+            }
+          ]
+        },
+        "includeOtherFields": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "sign-writeback",
+      "name": "Sign POST (writeback)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 0],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const crypto = require('crypto');\nconst secret = process.env.LENDLOOP_WRITEBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WRITEBACK_SECRET is not set');\n\nconst item = $input.item.json;\nconst body = JSON.stringify({ loanId: item.loanId, reminderKey: item.reminderKey, status: 'sent' });\nconst timestamp = Date.now();\nconst signature = crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');\nreturn [{ json: { ...item, writebackBody: body, timestamp, signature } }];\n"
+      }
+    },
+    {
+      "id": "writeback-sent",
+      "name": "Write back: sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 0],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CONVEX_HTTP_ACTIONS_URL}}/n8n/reminder-writeback",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.writebackBody}}",
+        "options": { "timeout": 10000 },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-LendLoop-Signature", "value": "={{$json.signature}}" },
+            { "name": "X-LendLoop-Timestamp", "value": "={{$json.timestamp}}" }
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "sign-writeback-failed",
+      "name": "Sign POST (writeback failed)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1140, 220],
+      "notes": "Error branch from 'Write back: sent' (its HTTP call to Convex itself failed after retries). Records status=failed instead so the failure is visible in Convex's automationEvents / the app's 'Reminder sent/failed' UI, rather than disappearing.",
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const crypto = require('crypto');\nconst secret = process.env.LENDLOOP_WRITEBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WRITEBACK_SECRET is not set');\n\nconst item = $input.item.json;\nconst body = JSON.stringify({ loanId: item.loanId, reminderKey: item.reminderKey, status: 'failed' });\nconst timestamp = Date.now();\nconst signature = crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');\nreturn [{ json: { ...item, writebackBody: body, timestamp, signature } }];\n"
+      }
+    },
+    {
+      "id": "writeback-failed",
+      "name": "Write back: failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1360, 220],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CONVEX_HTTP_ACTIONS_URL}}/n8n/reminder-writeback",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.writebackBody}}",
+        "options": { "timeout": 10000 },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-LendLoop-Signature", "value": "={{$json.signature}}" },
+            { "name": "X-LendLoop-Timestamp", "value": "={{$json.timestamp}}" }
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "flag-failure",
+      "name": "Flag reminder failure",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1580, 220],
+      "notes": "Fails this execution so it shows up red in n8n's Executions list and is routed to this workflow's configured Error Workflow (see error-workflow.json) -- a failed reminder delivery is never silent.",
+      "parameters": {
+        "errorMessage": "=Failed to deliver/record overdue reminder for loan {{$json.loanId}}"
+      }
+    }
+  ],
+  "connections": {
+    "Daily Cron": { "main": [[{ "node": "Sign GET request", "type": "main", "index": 0 }]] },
+    "Sign GET request": { "main": [[{ "node": "Fetch Overdue Loans", "type": "main", "index": 0 }]] },
+    "Fetch Overdue Loans": { "main": [[{ "node": "Split overdueLoans", "type": "main", "index": 0 }]] },
+    "Split overdueLoans": { "main": [[{ "node": "Build reminder key", "type": "main", "index": 0 }]] },
+    "Build reminder key": {
+      "main": [[{ "node": "Notify borrower (mock)", "type": "main", "index": 0 }]]
+    },
+    "Notify borrower (mock)": {
+      "main": [[{ "node": "Sign POST (writeback)", "type": "main", "index": 0 }]]
+    },
+    "Sign POST (writeback)": {
+      "main": [[{ "node": "Write back: sent", "type": "main", "index": 0 }]]
+    },
+    "Write back: sent": {
+      "main": [[], [{ "node": "Sign POST (writeback failed)", "type": "main", "index": 0 }]]
+    },
+    "Sign POST (writeback failed)": {
+      "main": [[{ "node": "Write back: failed", "type": "main", "index": 0 }]]
+    },
+    "Write back: failed": {
+      "main": [[{ "node": "Flag reminder failure", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "SET_AFTER_IMPORTING_02_ERROR_WORKFLOW"
+  },
+  "pinData": {},
+  "versionId": "lendloop-overdue-reminders-v1",
+  "id": "lendloop-overdue-reminders",
+  "meta": {
+    "instanceId": "lendloop-local"
+  }
+}

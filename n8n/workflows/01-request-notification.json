@@ -1,0 +1,144 @@
+{
+  "name": "LendLoop - Request Notification",
+  "nodes": [
+    {
+      "id": "webhook-node",
+      "name": "Webhook (Convex -> n8n)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-200, 0],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "lendloop-request"
+    },
+    {
+      "id": "verify-hmac",
+      "name": "Verify HMAC Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [20, 0],
+      "notes": "Reads the shared secret from the LENDLOOP_WEBHOOK_SECRET environment variable (set via n8n Settings -> Environment / docker-compose .env, NEVER hardcoded here). Recomputes the HMAC-SHA256 over `${timestamp}.${rawBody}` the same way convex/notifications.ts signs it, and rejects if it doesn't match or the timestamp is outside a 5-minute window (replay protection).",
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "const crypto = require('crypto');\n\nconst secret = process.env.LENDLOOP_WEBHOOK_SECRET;\nif (!secret) {\n  throw new Error('LENDLOOP_WEBHOOK_SECRET is not set in this n8n environment');\n}\n\nconst headers = $input.first().json.headers || {};\nconst signature = headers['x-lendloop-signature'];\nconst timestamp = headers['x-lendloop-timestamp'];\nconst rawBody = JSON.stringify($input.first().json.body || {});\n\nif (!signature || !timestamp) {\n  return [{ json: { valid: false, reason: 'missing signature/timestamp headers' } }];\n}\n\nconst skewMs = Math.abs(Date.now() - Number(timestamp));\nif (!Number.isFinite(Number(timestamp)) || skewMs > 5 * 60 * 1000) {\n  return [{ json: { valid: false, reason: 'timestamp outside allowed clock skew' } }];\n}\n\nconst expected = crypto\n  .createHmac('sha256', secret)\n  .update(`${timestamp}.${rawBody}`)\n  .digest('hex');\n\nconst sigBuf = Buffer.from(signature, 'hex');\nconst expBuf = Buffer.from(expected, 'hex');\nconst valid =\n  sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);\n\nreturn [{ json: { valid, payload: $input.first().json.body } }];\n"
+      }
+    },
+    {
+      "id": "if-valid",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [240, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "cond-valid",
+              "leftValue": "={{$json.valid}}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "notify-mock",
+      "name": "Notify relevant user (mock)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, -100],
+      "notes": "Stand-in for a real notification so this workflow runs without external credentials. To use a real channel instead: replace this node with an 'Email Send' node (SMTP or SendGrid credential) addressed to {{$json.payload.event === 'created' ? $json.payload.lenderEmail : $json.payload.borrowerEmail}}, or a 'Slack'/'Discord' node posting the same message text. Keep the field selection minimal -- only send the fields the message needs (data minimization), never the full payload.",
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "notify-to",
+              "name": "notifyEmail",
+              "type": "string",
+              "value": "={{ $json.payload.event === 'created' ? $json.payload.lenderEmail : $json.payload.borrowerEmail }}"
+            },
+            {
+              "id": "notify-subject",
+              "name": "subject",
+              "type": "string",
+              "value": "=LendLoop: {{$json.payload.toolName}} request {{$json.payload.event}}"
+            },
+            {
+              "id": "notify-body",
+              "name": "body",
+              "type": "string",
+              "value": "=Loan {{$json.payload.loanId}} for \"{{$json.payload.toolName}}\" is now \"{{$json.payload.event}}\" ({{$json.payload.startDate}} - {{$json.payload.endDate}})."
+            },
+            {
+              "id": "notify-logged",
+              "name": "loggedAt",
+              "type": "string",
+              "value": "={{$now.toISO()}}"
+            }
+          ]
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "respond-ok",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.2,
+      "position": [680, -100],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}"
+      }
+    },
+    {
+      "id": "stop-invalid",
+      "name": "Stop And Error (invalid signature)",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [460, 120],
+      "notes": "Failing the execution here (rather than silently returning 200) means an invalid/forged webhook call shows up as a failed execution and is routed to this workflow's configured Error Workflow (see error-workflow.json and this workflow's Settings -> Error Workflow), instead of failing silently.",
+      "parameters": {
+        "errorMessage": "=Rejected LendLoop webhook: {{$json.reason}}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook (Convex -> n8n)": {
+      "main": [[{ "node": "Verify HMAC Signature", "type": "main", "index": 0 }]]
+    },
+    "Verify HMAC Signature": {
+      "main": [[{ "node": "Signature valid?", "type": "main", "index": 0 }]]
+    },
+    "Signature valid?": {
+      "main": [
+        [{ "node": "Notify relevant user (mock)", "type": "main", "index": 0 }],
+        [{ "node": "Stop And Error (invalid signature)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notify relevant user (mock)": {
+      "main": [[{ "node": "Respond 200", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "SET_AFTER_IMPORTING_02_ERROR_WORKFLOW"
+  },
+  "pinData": {},
+  "versionId": "lendloop-request-notification-v1",
+  "id": "lendloop-request-notification",
+  "meta": {
+    "instanceId": "lendloop-local"
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "name": "LendLoop - Error Workflow",
+  "nodes": [
+    {
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-200, 0],
+      "notes": "Fires automatically whenever a workflow that lists this workflow as its 'Error Workflow' (Workflow Settings) fails -- a Stop And Error node, an uncaught exception in a Code node, or an HTTP Request node exhausting its retries. This is what keeps failures from both LendLoop n8n workflows visible instead of silent.",
+      "parameters": {}
+    },
+    {
+      "id": "format-error",
+      "name": "Format error summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [20, 0],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "err-workflow",
+              "name": "failedWorkflow",
+              "type": "string",
+              "value": "={{$json.workflow.name}}"
+            },
+            {
+              "id": "err-message",
+              "name": "errorMessage",
+              "type": "string",
+              "value": "={{$json.execution.error.message}}"
+            },
+            {
+              "id": "err-time",
+              "name": "failedAt",
+              "type": "string",
+              "value": "={{$now.toISO()}}"
+            },
+            {
+              "id": "err-exec-url",
+              "name": "executionUrl",
+              "type": "string",
+              "value": "={{$json.execution.url}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "log-error",
+      "name": "Log failure (mock alert)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [240, 0],
+      "notes": "Stand-in for a real alert channel. Swap for a Slack/Email/PagerDuty node so on-call actually gets paged; keep the message limited to failedWorkflow/errorMessage/executionUrl (no raw loan/user data) to avoid leaking PII into chat/alert logs.",
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "alert-text",
+              "name": "alertText",
+              "type": "string",
+              "value": "=LendLoop automation failed: \"{{$json.failedWorkflow}}\" at {{$json.failedAt}} -- {{$json.errorMessage}} ({{$json.executionUrl}})"
+            }
+          ]
+        },
+        "includeOtherFields": true
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": { "main": [[{ "node": "Format error summary", "type": "main", "index": 0 }]] },
+    "Format error summary": {
+      "main": [[{ "node": "Log failure (mock alert)", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "versionId": "lendloop-error-workflow-v1",
+  "id": "lendloop-error-workflow",
+  "meta": {
+    "instanceId": "lendloop-local"
+  }
+}
