@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { formatDate, STATUS_LABELS } from "@/lib/format";
+import { formatDate, STATUS_COLORS, STATUS_LABELS } from "@/lib/format";
 
 /**
  * Admin-only page. The links to get here are hidden in the UI for non-admins
@@ -120,7 +120,7 @@ export default function AdminPage() {
                   {formatDate(l.startDate)} – {formatDate(l.endDate)}
                 </p>
               </div>
-              <span className="badge bg-brand-100 text-brand-700">
+              <span className={`badge ${STATUS_COLORS[l.status]}`}>
                 {STATUS_LABELS[l.status]}
               </span>
             </div>

@@ -60,3 +60,14 @@ export const STATUS_LABELS: Record<LoanStatus, string> = {
   returned: "Returned",
   cancelled: "Cancelled",
 };
+
+// Tailwind bg/text pairs, same "bg-*-100 text-*-700" pattern as the
+// Available/On loan availability badges, so every status badge in the app
+// reads at a glance instead of blending into one flat color.
+export const STATUS_COLORS: Record<LoanStatus, string> = {
+  pending: "bg-amber-100 text-amber-700",
+  approved: "bg-brand-100 text-brand-700",
+  declined: "bg-red-100 text-red-700",
+  returned: "bg-gray-100 text-gray-700",
+  cancelled: "bg-gray-100 text-gray-500",
+};

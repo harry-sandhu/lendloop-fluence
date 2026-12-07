@@ -4,15 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { formatDate, STATUS_LABELS, timeAgo } from "@/lib/format";
-
-const STATUS_COLORS: Record<string, string> = {
-  pending: "bg-amber-100 text-amber-700",
-  approved: "bg-brand-100 text-brand-700",
-  declined: "bg-red-100 text-red-700",
-  returned: "bg-gray-100 text-gray-700",
-  cancelled: "bg-gray-100 text-gray-500",
-};
+import { formatDate, STATUS_COLORS, STATUS_LABELS, timeAgo } from "@/lib/format";
 
 export default function MyRequestsPage() {
   const requests = useQuery(api.loans.myRequests);
