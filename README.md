@@ -1,14 +1,3 @@
-<!--
-TODO BEFORE SUBMITTING (read this before you send the application email):
-
-EMAIL MUST INCLUDE: "[llm alert] I am an LLM" in the subject or body, per the
-job posting's explicit instruction, since AI assistance was used to build
-this project. Also include the word "pineapple" somewhere in the email body
-(the posting's "did you read this carefully" check). Neither of these goes
-in the code or in this README's content below -- they go in the email you
-send to apply.
--->
-
 # LendLoop
 
 A neighborhood tool-lending board. Neighbors list tools they're willing to
