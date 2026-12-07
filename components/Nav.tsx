@@ -64,7 +64,7 @@ export function Nav() {
               )}
             </span>
           )}
-          <UserButton afterSignOutUrl="/" />
+          <UserButton />
         </div>
       </div>
     </nav>

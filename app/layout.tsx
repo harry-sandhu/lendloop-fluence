@@ -15,7 +15,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <ClerkProvider>
+    <ClerkProvider afterSignOutUrl="/">
       <ConvexClientProvider>
         <html lang="en">
           <body className="min-h-screen text-brand-900">{children}</body>

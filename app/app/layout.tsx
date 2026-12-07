@@ -9,9 +9,10 @@ import { EnsureUser } from "@/components/EnsureUser";
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-brand-50/40">
-      <EnsureUser />
       <Nav />
-      <div className="mx-auto max-w-5xl px-6 py-8">{children}</div>
+      <div className="mx-auto max-w-5xl px-6 py-8">
+        <EnsureUser>{children}</EnsureUser>
+      </div>
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { SignInButton, SignedIn, SignedOut } from "@clerk/nextjs";
+import { SignInButton, useUser } from "@clerk/nextjs";
 import Link from "next/link";
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -17,6 +17,7 @@ export default function PublicHomePage() {
   // Public, read-only query — returns only name/category/availability, no
   // owner details. See convex/tools.ts `publicList`.
   const tools = useQuery(api.tools.publicList);
+  const { isSignedIn } = useUser();
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-16">
@@ -26,18 +27,18 @@ export default function PublicHomePage() {
           Borrow what you need. Lend what you don&apos;t.
         </p>
         <div className="mt-8">
-          <SignedOut>
+          {!isSignedIn && (
             <SignInButton mode="modal">
               <button className="btn-primary px-6 py-3 text-base">
                 Sign in to lend or borrow
               </button>
             </SignInButton>
-          </SignedOut>
-          <SignedIn>
+          )}
+          {isSignedIn && (
             <Link href="/app" className="btn-primary px-6 py-3 text-base">
               Go to your dashboard
             </Link>
-          </SignedIn>
+          )}
         </div>
       </header>
 

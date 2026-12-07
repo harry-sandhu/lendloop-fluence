@@ -20,7 +20,7 @@
       "notes": "Computes the HMAC signature n8n sends TO Convex, using LENDLOOP_WRITEBACK_SECRET from the environment (never written into this JSON). Mirrors convex/lib/hmac.ts's signPayload, over an empty body since this is a GET.",
       "parameters": {
         "language": "javaScript",
-        "jsCode": "const crypto = require('crypto');\nconst secret = process.env.LENDLOOP_WRITEBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WRITEBACK_SECRET is not set');\nconst timestamp = Date.now();\nconst signature = crypto.createHmac('sha256', secret).update(`${timestamp}.`).digest('hex');\nreturn [{ json: { timestamp, signature } }];\n"
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_WRITEBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WRITEBACK_SECRET is not set');\nconst timestamp = Date.now();\nconst signature = crypto.createHmac('sha256', secret).update(`${timestamp}.`).digest('hex');\nreturn [{ json: { timestamp, signature } }];\n"
       }
     },
     {
@@ -115,7 +115,7 @@
       "position": [920, 0],
       "parameters": {
         "language": "javaScript",
-        "jsCode": "const crypto = require('crypto');\nconst secret = process.env.LENDLOOP_WRITEBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WRITEBACK_SECRET is not set');\n\nconst item = $input.item.json;\nconst body = JSON.stringify({ loanId: item.loanId, reminderKey: item.reminderKey, status: 'sent' });\nconst timestamp = Date.now();\nconst signature = crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');\nreturn [{ json: { ...item, writebackBody: body, timestamp, signature } }];\n"
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_WRITEBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WRITEBACK_SECRET is not set');\n\nconst item = $input.item.json;\nconst body = JSON.stringify({ loanId: item.loanId, reminderKey: item.reminderKey, status: 'sent' });\nconst timestamp = Date.now();\nconst signature = crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');\nreturn [{ json: { ...item, writebackBody: body, timestamp, signature } }];\n"
       }
     },
     {
@@ -154,7 +154,7 @@
       "notes": "Error branch from 'Write back: sent' (its HTTP call to Convex itself failed after retries). Records status=failed instead so the failure is visible in Convex's automationEvents / the app's 'Reminder sent/failed' UI, rather than disappearing.",
       "parameters": {
         "language": "javaScript",
-        "jsCode": "const crypto = require('crypto');\nconst secret = process.env.LENDLOOP_WRITEBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WRITEBACK_SECRET is not set');\n\nconst item = $input.item.json;\nconst body = JSON.stringify({ loanId: item.loanId, reminderKey: item.reminderKey, status: 'failed' });\nconst timestamp = Date.now();\nconst signature = crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');\nreturn [{ json: { ...item, writebackBody: body, timestamp, signature } }];\n"
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_WRITEBACK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WRITEBACK_SECRET is not set');\n\nconst item = $input.item.json;\nconst body = JSON.stringify({ loanId: item.loanId, reminderKey: item.reminderKey, status: 'failed' });\nconst timestamp = Date.now();\nconst signature = crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');\nreturn [{ json: { ...item, writebackBody: body, timestamp, signature } }];\n"
       }
     },
     {

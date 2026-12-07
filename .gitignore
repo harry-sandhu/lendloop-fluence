@@ -8,3 +8,6 @@ out
 .convex
 *.log
 .DS_Store
+.playwright-mcp
+tsconfig.tsbuildinfo
+convex/README.md
